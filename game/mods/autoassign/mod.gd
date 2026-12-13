@@ -24,7 +24,7 @@ extends Node
 ## the houses have room for more people, food jobs are filled before anything else (still spread
 ## across the food types), since food is what recruits new workers. With no house space, extra
 ## food can't recruit anyone, so it falls back to the normal order.
-## Auto-recruit (auto_recruit, off by default): presses the units panel's recruit button for you
+## Auto-recruit (auto_recruit, on by default): presses the units panel's recruit button for you
 ## whenever the game allows it (enough food and a free house spot).
 ## Settings: the Mods tab, or [autoassign] in user://mod_settings.cfg.
 
@@ -52,7 +52,7 @@ func build_settings(ui: Node, box: VBoxContainer) -> void:
 	box.add_child(ui.check("Put idle workers on open jobs", _cfg("enabled", true), _setter("enabled")))
 	box.add_child(ui.check("Move workers to large trees / bushes of the same kind when one is free", _cfg("upgrade", true), _setter("upgrade")))
 	box.add_child(ui.check("Food first while jobs are waiting for workers (and houses have room)", _cfg("food_first", true), _setter("food_first")))
-	box.add_child(ui.check("Recruit new workers automatically when there's food and house space", _cfg("auto_recruit", false), _setter("auto_recruit")))
+	box.add_child(ui.check("Recruit new workers automatically when there's food and house space", _cfg("auto_recruit", true), _setter("auto_recruit")))
 	box.add_child(ui.spin("Keep this many workers idle", _cfg("keep_idle", 0), 0, 1000, 1, _setter("keep_idle")))
 	box.add_child(ui.check("Also explore ruins, fight monster nests and staff markets", _cfg("special", false), _setter("special")))
 	box.add_child(ui.label("Workers are spread across products by need (inputs your buildings use, food, task items, building materials), never on a job without its inputs. Workers you place are never moved; a building you empty yourself stays empty."))
@@ -86,7 +86,7 @@ func _process(_delta: float) -> void:
 		_watched.erase(dead)
 	if not GameState.level_active:
 		return
-	if _cfg("auto_recruit", false):
+	if _cfg("auto_recruit", true):
 		_recruit()
 	if _cfg("enabled", true):
 		_fill_jobs()
