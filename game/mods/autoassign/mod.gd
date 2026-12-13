@@ -12,7 +12,8 @@ extends Node
 ##   2. a job whose inputs are there: in stock, or being made by someone (no worker standing at
 ##      a jeweler without amber),
 ##   3. the open job of that product nearest to the free worker.
-## Never moves a worker you placed. A building you empty yourself (right-click it) is left
+## Only jobs you can see: anything under fog is skipped, like the game itself does (and a worker
+## sent into fog by an older version is called back). Never moves a worker you placed. A building you empty yourself (right-click it) is left
 ## empty until you staff it again. Ruins, monster nests and markets are skipped unless enabled.
 ## Settings: the Mods tab, or [autoassign] in user://mod_settings.cfg.
 
@@ -117,8 +118,6 @@ func _fill_jobs() -> void:
 			free.append(u)
 	var spare := free.size() - int(_cfg("keep_idle", 0))
 	var status := Time.get_ticks_msec() >= _next_status
-	if spare <= 0 and not status:
-		return
 
 	var special: bool = _cfg("special", false)
 	var open: Array[Structure] = []
@@ -132,6 +131,13 @@ func _fill_jobs() -> void:
 		if assign == null or not assign.can_assign:
 			continue
 		var produce := s.get_config(StockProduceStructureConfig) as StockProduceStructureConfig
+		var fogged := GameState.coords != null and GameState.coords.get_fog(s.get_coords()) != null
+		if fogged:
+			# You can't reach fogged jobs; a worker there came from 0.5.0 of this mod.
+			if s.current_unit and s.current_unit.unit_resource.player_can_assign:
+				_say("calling %s back from %s under fog" % [s.current_unit.name, tr(s.structure_resource.name)])
+				um.deassign_unit(s)
+			continue
 		if s.current_unit:
 			if produce:
 				for t in produce.produce:
