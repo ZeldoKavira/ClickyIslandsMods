@@ -16,7 +16,9 @@ The window title ends in **(Modded)** when the loader is running. To uninstall, 
 
 | | |
 |---|---|
-| **Game speed** | Runs the islands at 2x: production, units, shipping, artifact timers. Keyboard camera panning stays at normal speed. Change `multiplier` under `[speed]` in `mod_settings.cfg` in the game's user folder (`%APPDATA%\Karrot Games\Clicky Islands`); it is re-read while playing. The run clock and difficulty ramp still follow real time. |
+| **Settings tab** | A **Mods** tab in the game's own settings window (next to Credits) with every mod's options. Saved in `mod_settings.cfg` in the game's user folder (`%APPDATA%\Karrot Games\Clicky Islands`), so updates don't reset them. |
+| **Game speed** | Runs the islands at 2x (1x-5x in the Mods tab): production, units, shipping, artifact timers. Keyboard camera panning stays at normal speed. The run clock and difficulty ramp still follow real time. |
+| **Auto-sell** | Fills the ship and sends it whenever it's back in port, most valuable goods first, using the game's own port buttons (so task delivery and achievements behave as normal). Options: on/off, how full the hold must be (default 50%), how much of every good to keep, which goods to sell, and delivering items for current tasks first. Goods a building on your island consumes (amber with a Jeweler, barrels with a cider factory, ...) keep 100 back. Leaves the ship alone while you have the port window open. |
 
 ## How it works
 
@@ -26,6 +28,8 @@ autoload `res://mods/loader.gd` (`ClickyModLoader`); `res://` paths not in the p
 - `game/mods/loader.gd` loads every `mods/<name>/mod.gd`, logs to `mods/mods.log`, and polls `mods/` every 0.5 s:
   when any file in a mod's folder changes it compiles the new version and swaps it in (a mod that fails to compile
   keeps the old one running). New folders load, deleted ones unload.
+- `game/mods/settings/` — the Mods tab (`mod.gd`) and shared settings file helper (`cfg.gd`). A mod adds options by
+  defining `build_settings(ui, box)`; `ui.check/option/spin/label` build the controls.
 - `game/mods/base/mod.gd` — the base mod and template. Contract: optional `var loader`, optional `mod_unload()` that
   undoes your changes; cope with loading mid-game. Player settings belong in `user://` (`%APPDATA%\Karrot Games\Clicky
   Islands`), since `mods/` is replaced on every update.

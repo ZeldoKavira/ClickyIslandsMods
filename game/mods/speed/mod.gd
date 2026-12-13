@@ -8,35 +8,29 @@ extends Node
 ## Not affected: the run clock (LevelStats, real milliseconds) and with it the difficulty ramp,
 ## which still steps every 5 real minutes; and audio.
 ##
-## Setting: user://mod_settings.cfg, [speed] multiplier=2.0 (re-read every 2 s, so it can be
-## changed while playing). user:// = %APPDATA%\Karrot Games\Clicky Islands on Windows.
+## Setting: the Mods tab in the game's settings, or [speed] multiplier in user://mod_settings.cfg.
 
-const SETTINGS := "user://mod_settings.cfg"
 const DEFAULT := 2.0
+const CHOICES := [["1x (off)", 1.0], ["1.5x", 1.5], ["2x", 2.0], ["3x", 3.0], ["4x", 4.0], ["5x", 5.0]]
 const CAMERA_SPEED_META := &"clicky_mods_camera_speed"
 
 var loader: Node
+var Cfg: GDScript
 var speed := DEFAULT
-var _settings_mtime := -1
-var _t := 0.0
+
+
+func settings_title() -> String:
+	return "Game speed"
 
 
 func _ready() -> void:
-	_read_settings()
+	Cfg = loader.fresh("res://mods/settings/cfg.gd")
+	speed = clampf(float(Cfg.get_value("speed", "multiplier", DEFAULT)), 0.1, 10.0)
 	get_tree().node_added.connect(_on_node_added)
-	for cam in get_tree().get_nodes_in_group("camera_controller"):
-		_fix_camera(cam)
 	_apply()
 
 
-func _process(delta: float) -> void:
-	_t += delta / maxf(Engine.time_scale, 0.01)    # real seconds
-	if _t >= 2.0:
-		_t = 0.0
-		if FileAccess.get_modified_time(SETTINGS) != _settings_mtime:
-			_read_settings()
-			for cam in get_tree().get_nodes_in_group("camera_controller"):
-				_fix_camera(cam)
+func _process(_delta: float) -> void:
 	if Engine.time_scale != speed:
 		_apply()
 
@@ -50,8 +44,18 @@ func mod_unload() -> void:
 	_say("unloaded, speed back to 1x")
 
 
+func build_settings(ui: Node, box: VBoxContainer) -> void:
+	box.add_child(ui.option("Island speed", CHOICES, speed, func(value: float) -> void:
+		speed = value
+		Cfg.set_value("speed", "multiplier", value)
+		_apply()))
+	box.add_child(ui.label("Production, workers, shipping and timers all run faster. Camera panning stays normal."))
+
+
 func _apply() -> void:
 	Engine.time_scale = speed
+	for cam in get_tree().get_nodes_in_group("camera_controller"):
+		_fix_camera(cam)
 	_say("game speed %sx" % speed)
 
 
@@ -70,15 +74,6 @@ func _fix_camera(cam: Node) -> void:
 	if cam.camera_speed != want:
 		cam.camera_speed = want
 		_say("camera pan speed %s -> %s" % [cam.get_meta(CAMERA_SPEED_META), want])
-
-
-func _read_settings() -> void:
-	var cfg := ConfigFile.new()
-	if cfg.load(SETTINGS) != OK or not cfg.has_section_key("speed", "multiplier"):
-		cfg.set_value("speed", "multiplier", DEFAULT)
-		cfg.save(SETTINGS)
-	speed = clampf(float(cfg.get_value("speed", "multiplier", DEFAULT)), 0.1, 10.0)
-	_settings_mtime = FileAccess.get_modified_time(SETTINGS)
 
 
 func _say(text: String) -> void:
