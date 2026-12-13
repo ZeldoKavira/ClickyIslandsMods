@@ -20,6 +20,12 @@ extends Node
 ## a smaller node of the same kind (tree -> large tree), that worker is moved over, at most
 ## MAX_UPGRADES per check. Apart from that it never moves a worker you placed. A building you
 ## empty yourself (right-click it) is left empty until you staff it again. Ruins, monster nests and markets are skipped unless enabled.
+## Food first (food_first, on by default): while there are more open jobs than free workers and
+## the houses have room for more people, food jobs are filled before anything else (still spread
+## across the food types), since food is what recruits new workers. With no house space, extra
+## food can't recruit anyone, so it falls back to the normal order.
+## Auto-recruit (auto_recruit, off by default): presses the units panel's recruit button for you
+## whenever the game allows it (enough food and a free house spot).
 ## Settings: the Mods tab, or [autoassign] in user://mod_settings.cfg.
 
 const CHECK_EVERY_MS := 2000
@@ -33,6 +39,8 @@ var Cfg: GDScript
 var _settings := ConfigFile.new()
 var _next_check := 0
 var _next_status := 0
+var _food_first := false
+var _food_first_logged := -1
 var _watched := {}    # Structure -> [toggle callable, unit-changed callable], to disconnect on unload
 
 
@@ -43,6 +51,8 @@ func settings_title() -> String:
 func build_settings(ui: Node, box: VBoxContainer) -> void:
 	box.add_child(ui.check("Put idle workers on open jobs", _cfg("enabled", true), _setter("enabled")))
 	box.add_child(ui.check("Move workers to large trees / bushes of the same kind when one is free", _cfg("upgrade", true), _setter("upgrade")))
+	box.add_child(ui.check("Food first while jobs are waiting for workers (and houses have room)", _cfg("food_first", true), _setter("food_first")))
+	box.add_child(ui.check("Recruit new workers automatically when there's food and house space", _cfg("auto_recruit", false), _setter("auto_recruit")))
 	box.add_child(ui.spin("Keep this many workers idle", _cfg("keep_idle", 0), 0, 1000, 1, _setter("keep_idle")))
 	box.add_child(ui.check("Also explore ruins, fight monster nests and staff markets", _cfg("special", false), _setter("special")))
 	box.add_child(ui.label("Workers are spread across products by need (inputs your buildings use, food, task items, building materials), never on a job without its inputs. Workers you place are never moved; a building you empty yourself stays empty."))
@@ -74,7 +84,11 @@ func _process(_delta: float) -> void:
 	_next_check = now + CHECK_EVERY_MS
 	for dead in _watched.keys().filter(func(k: Variant) -> bool: return not is_instance_valid(k)):
 		_watched.erase(dead)
-	if _cfg("enabled", true) and GameState.level_active:
+	if not GameState.level_active:
+		return
+	if _cfg("auto_recruit", false):
+		_recruit()
+	if _cfg("enabled", true):
 		_fill_jobs()
 
 
@@ -173,6 +187,11 @@ func _fill_jobs() -> void:
 		top.sort_custom(func(a: Variant, b: Variant) -> bool: return workers[a] > workers[b])
 		_say("status: %d workers, %d free, %d open jobs; staffed: %s" % [um.units.size(), free.size(), open.size(),
 			", ".join(top.slice(0, 8).map(func(t: Variant) -> String: return "%s %d" % [_item_name(t), workers[t]]))])
+	var houses_have_room := um.units.size() + um.units_spawn_resolver.queue < um.max_houses_space if um.units_spawn_resolver else false
+	_food_first = _cfg("food_first", true) and open.size() > maxi(spare, 0) and houses_have_room
+	if int(_food_first) != _food_first_logged:
+		_food_first_logged = int(_food_first)
+		_say("food first: %s" % ("on (%d open jobs, %d spare workers, house room)" % [open.size(), maxi(spare, 0)] if _food_first else "off"))
 	if open.is_empty() or spare <= 0:
 		return
 
@@ -306,8 +325,23 @@ func _score(s: Structure, workers: Dictionary, demand: Dictionary, producing: Di
 				need += 0.5
 		if tasks.has(t):
 			need += 1.0
-		best = maxf(best, need / (1.0 + workers.get(t, 0)))
+		var score: float = need / (1.0 + workers.get(t, 0))
+		if _food_first and item and item.is_food():
+			score += 100.0    # food jobs before everything else, still spread among themselves
+		best = maxf(best, score)
 	return best
+
+
+## Presses the recruit button when the game would let you (food + house room).
+func _recruit() -> void:
+	var um: UnitsManager = GameState.units_manager
+	if um == null or um.units_spawn_resolver == null:
+		return
+	var r: UnitsSpawnResolver = um.units_spawn_resolver
+	if r.can_queue:
+		var cost := r.required_food
+		r.request_queue_unit()
+		_say("recruited a worker for %d food" % roundi(cost))
 
 
 func _item_name(type: Variant) -> String:
