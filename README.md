@@ -19,6 +19,7 @@ The window title ends in **(Modded)** when the loader is running. To uninstall, 
 | **Settings tab** | A **Mods** tab in the game's own settings window (next to Credits) with every mod's options. Saved in `mod_settings.cfg` in the game's user folder (`%APPDATA%\Karrot Games\Clicky Islands`), so updates don't reset them. |
 | **Game speed** | Runs the islands at 2x (1x-5x in the Mods tab): production, units, shipping, artifact timers. Keyboard camera panning stays at normal speed. The run clock and difficulty ramp still follow real time. |
 | **Auto-sell** | Fills the ship and sends it whenever it's back in port, most valuable goods first, using the game's own port buttons (so task delivery and achievements behave as normal). Options: on/off, how full the hold must be (default 50%), how much of every good to keep, which goods to sell, and delivering items for current tasks first. Goods a building on your island consumes (amber with a Jeweler, barrels with a cider factory, ...) keep 100 back. Leaves the ship alone while you have the port window open. |
+| **Rep helper** | A **Rep** tab (laurel icon) in the island's side panel ranking the ways to gain reputation right now: the next island stage, tasks in progress and every rep-giving building you've unlocked (at today's build cost, houses including their residents). Each shows what it costs, what you have, and how long until you can afford it at your income over the last 3 minutes; ordered by rep per minute of waiting. |
 
 ## How it works
 
