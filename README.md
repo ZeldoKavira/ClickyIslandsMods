@@ -12,6 +12,12 @@ it. Works on a stock install and on the Steam Deck — **no game file is modifie
 
 The window title ends in **(Modded)** when the loader is running. To uninstall, delete `override.cfg` and `mods/`.
 
+## Mods
+
+| | |
+|---|---|
+| **Game speed** | Runs the islands at 2x: production, units, shipping, artifact timers. Keyboard camera panning stays at normal speed. Change `multiplier` under `[speed]` in `mod_settings.cfg` in the game's user folder (`%APPDATA%\Karrot Games\Clicky Islands`); it is re-read while playing. The run clock and difficulty ramp still follow real time. |
+
 ## How it works
 
 Godot 4.5.2 game, GDScript, unencrypted pck (format 3). Godot reads `override.cfg` beside the exe, which registers the
