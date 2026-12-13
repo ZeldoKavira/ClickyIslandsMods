@@ -11,14 +11,18 @@ extends Node
 ## (100) back so production isn't starved; read live from the buildings' recipes.
 ## It waits until it can fill at least min_fill % of the hold, keeps `keep` of every good, and
 ## never touches a ship you are loading yourself (port window open, or cargo already in it).
+## Optionally (amber_scarecrow, on by default) amber stops being sold once the Scarecrow is
+## unlocked on this island (it comes with the Village stage; built or not doesn't matter).
 ## Settings: the Mods tab in the game's settings, or [autosell] in user://mod_settings.cfg.
 
 const CHECK_EVERY_MS := 1000
+const SCARECROW := "scarecrow_structure"
 
 var loader: Node
 var Cfg: GDScript
 var _settings := ConfigFile.new()    # cached copy of user://mod_settings.cfg
 var _next_check := 0
+var _amber_was := -1    # last logged _amber_held() state (-1 = not yet)
 
 
 func settings_title() -> String:
@@ -54,6 +58,10 @@ func _try_ship() -> void:
 	if port_panel and port_panel.get_child_count() > 0:
 		return    # the player has the port window open
 
+	var amber_now := int(_amber_held())
+	if amber_now != _amber_was:
+		_amber_was = amber_now
+		_say("amber: %s" % ("kept, the Scarecrow is unlocked" if amber_now else "sold as usual"))
 	var capacity := sm.get_max_cargo_capacity()
 	var free := capacity
 	var keep: float = _cfg("keep", 0)
@@ -74,6 +82,8 @@ func _try_ship() -> void:
 			break
 		if not _cfg("sell_%s" % item.id, true):
 			continue
+		if item.type == Enums.StockItemType.Amber and _amber_held():
+			continue
 		var held := maxf(keep, ingredient_keep) if inputs.has(item.type) else keep
 		var amount := minf(floorf(GameState.stock_manager.get_stock(item.type) - held), free)
 		if amount >= 1:
@@ -90,6 +100,14 @@ func _try_ship() -> void:
 	var value := sm.current_cargo_value
 	SignalBus.request_send_cargo.emit()
 	_say("sent %d items worth %d gold" % [roundi(sm.current_cargo_capacity), roundi(value)])
+
+
+## True when amber should stay home: the Scarecrow is unlocked on this island and the option is on.
+func _amber_held() -> bool:
+	if not _cfg("amber_scarecrow", true):
+		return false
+	var sm := GameState.structures_manager
+	return sm != null and sm.unlocked.get(SCARECROW, false)
 
 
 ## [type, amount still needed] for every task in progress.
@@ -144,6 +162,8 @@ func build_settings(ui: Node, box: VBoxContainer) -> void:
 	box.add_child(ui.spin("Keep of goods your buildings use", _cfg("ingredient_keep", 100), 0, 100000, 10, _setter("ingredient_keep")))
 	box.add_child(ui.check("Deliver items for current tasks first", _cfg("tasks", false), _setter("tasks")))
 	box.add_child(ui.spin("   keeping at least (for building and production)", _cfg("task_keep", 50), 0, 100000, 10, _setter("task_keep")))
+	box.add_child(ui.check("Stop selling amber once the Scarecrow is unlocked on the island%s" % ("  (unlocked here: amber kept)" if _amber_held() else ""),
+		_cfg("amber_scarecrow", true), _setter("amber_scarecrow")))
 	box.add_child(ui.label("Goods to sell:"))
 	var grid := GridContainer.new()
 	grid.columns = 2
