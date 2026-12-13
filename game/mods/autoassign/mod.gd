@@ -7,17 +7,23 @@ extends Node
 ##   1. the product with the highest  need / (1 + workers already making it), where need is
 ##      1 + one per staffed building that consumes it + 0.5 if it is food (food brings new
 ##      workers) + 1 if a current task wants it + 0.5 if it is a building material; ties go to
-##      the product with fewer workers, then to the nearest job;
+##      the product with fewer workers, then to the biggest yield (Large Trees / Large Berry
+##      Bushes - the game's tiers - and spots boosted by nearby buildings, both via the node's
+##      stock_multiplier), then to the nearest job;
 ##      so the 10th tree only gets a worker when everything else is at least as well covered,
 ##   2. a job whose inputs are there: in stock, or being made by someone (no worker standing at
 ##      a jeweler without amber),
 ##   3. the open job of that product nearest to the free worker.
 ## Only jobs you can see: anything under fog is skipped, like the game itself does (and a worker
-## sent into fog by an older version is called back). Never moves a worker you placed. A building you empty yourself (right-click it) is left
-## empty until you staff it again. Ruins, monster nests and markets are skipped unless enabled.
+## sent into fog by an older version is called back).
+## Upgrades: when a large variant (or otherwise higher-yield node) is open while a worker sits on
+## a smaller node of the same kind (tree -> large tree), that worker is moved over, at most
+## MAX_UPGRADES per check. Apart from that it never moves a worker you placed. A building you
+## empty yourself (right-click it) is left empty until you staff it again. Ruins, monster nests and markets are skipped unless enabled.
 ## Settings: the Mods tab, or [autoassign] in user://mod_settings.cfg.
 
 const CHECK_EVERY_MS := 2000
+const MAX_UPGRADES := 2
 const SKIP_META := &"clicky_mods_no_autoassign"
 const EMPTIED_META := &"clicky_mods_emptied_frame"    # process frame a worker last left it
 const SPECIAL := ["ruins_structure", "monster_nest_structure", "market_structure"]
@@ -36,6 +42,7 @@ func settings_title() -> String:
 
 func build_settings(ui: Node, box: VBoxContainer) -> void:
 	box.add_child(ui.check("Put idle workers on open jobs", _cfg("enabled", true), _setter("enabled")))
+	box.add_child(ui.check("Move workers to large trees / bushes of the same kind when one is free", _cfg("upgrade", true), _setter("upgrade")))
 	box.add_child(ui.spin("Keep this many workers idle", _cfg("keep_idle", 0), 0, 1000, 1, _setter("keep_idle")))
 	box.add_child(ui.check("Also explore ruins, fight monster nests and staff markets", _cfg("special", false), _setter("special")))
 	box.add_child(ui.label("Workers are spread across products by need (inputs your buildings use, food, task items, building materials), never on a job without its inputs. Workers you place are never moved; a building you empty yourself stays empty."))
@@ -121,6 +128,7 @@ func _fill_jobs() -> void:
 
 	var special: bool = _cfg("special", false)
 	var open: Array[Structure] = []
+	var staffed: Array[Structure] = []
 	var workers := {}      # product -> staffed count
 	var demand := {}       # product -> extra need from staffed consumers
 	var producing := {}    # product -> true if someone is making it
@@ -139,6 +147,7 @@ func _fill_jobs() -> void:
 				um.deassign_unit(s)
 			continue
 		if s.current_unit:
+			staffed.append(s)
 			if produce:
 				for t in produce.produce:
 					workers[t] = workers.get(t, 0) + 1
@@ -155,6 +164,9 @@ func _fill_jobs() -> void:
 		if produce == null and not special:
 			continue
 		open.append(s)
+	if _cfg("upgrade", true):
+		_upgrade(open, staffed, um)
+
 	if status:
 		_next_status = Time.get_ticks_msec() + 60000
 		var top := workers.keys()
@@ -175,6 +187,7 @@ func _fill_jobs() -> void:
 		var best_score := -1.0
 		var best_dist := INF
 		var best_staff := 1 << 30
+		var best_yield := -1.0
 		var unit: Unit = free[0]
 		for s in open:
 			var score := _score(s, workers, demand, producing, tasks)
@@ -182,12 +195,22 @@ func _fill_jobs() -> void:
 				continue
 			var dist := unit.global_position.distance_squared_to(s.global_position)
 			var staff := _staff(s, workers)
+			var yield_mult := _yield(s)
 			var tie := absf(score - best_score) <= 0.0001
-			if score > best_score + 0.0001 or (tie and (staff < best_staff or (staff == best_staff and dist < best_dist))):
+			var better := score > best_score + 0.0001
+			if not better and tie:
+				if staff != best_staff:
+					better = staff < best_staff
+				elif absf(yield_mult - best_yield) > 0.0001:
+					better = yield_mult > best_yield
+				else:
+					better = dist < best_dist
+			if better:
 				best = s
 				best_score = score
 				best_dist = dist
 				best_staff = staff
+				best_yield = yield_mult
 		if best == null:
 			break
 		um.assign_unit(best, unit)
@@ -202,11 +225,55 @@ func _fill_jobs() -> void:
 				producing[t] = true
 			for t in produce.cost:
 				demand[t] = demand.get(t, 0.0) + 1.0
-		_say("%s -> %s (score %.2f)" % [unit.unit_resource.resource_path.get_file().get_basename().trim_suffix("_unit_resource"), tr(best.structure_resource.name), best_score])
+		_say("%s -> %s%s x%.2f (score %.2f)" % [unit.unit_resource.resource_path.get_file().get_basename().trim_suffix("_unit_resource"),
+			"large " if _tier(best) > 0 else "", tr(best.structure_resource.name), best_yield, best_score])
 		if free.is_empty():
 			break
 	if made > 0:
 		SignalBus.request_stock_average_refresh.emit()    # what a manual assign does: income display
+
+
+## Moves workers from smaller nodes to open bigger ones of the same structure type.
+func _upgrade(open: Array[Structure], staffed: Array[Structure], um: UnitsManager) -> void:
+	var bigger := open.filter(func(s: Structure) -> bool: return _yield(s) > 1.0001)
+	bigger.sort_custom(func(a: Structure, b: Structure) -> bool: return _yield(a) > _yield(b))
+	var moves := 0
+	for target: Structure in bigger:
+		if moves >= MAX_UPGRADES:
+			break
+		var from: Structure = null
+		for s in staffed:
+			if s.structure_resource.structure_id != target.structure_resource.structure_id or s.has_meta(SKIP_META):
+				continue
+			if not s.current_unit or not s.current_unit.unit_resource.player_can_assign:
+				continue
+			if _yield(s) + 0.0001 < _yield(target) and (from == null or _yield(s) < _yield(from)):
+				from = s
+		if from == null:
+			continue
+		var unit: Unit = from.current_unit
+		um.deassign_unit(from)
+		um.assign_unit(target, unit)
+		staffed.erase(from)
+		staffed.append(target)
+		open.erase(target)
+		open.append(from)
+		moves += 1
+		_say("moved a worker from %s x%.2f to large %s x%.2f" % [tr(from.structure_resource.name), _yield(from), tr(target.structure_resource.name), _yield(target)])
+	if moves > 0:
+		SignalBus.request_stock_average_refresh.emit()
+
+
+## Output multiplier of this node: 1 + stock_multiplier (tier bonus of large variants, plus
+## boosts from nearby buildings).
+func _yield(s: Structure) -> float:
+	return 1.0 + float(s.get_meta("stock_multiplier", 0.0))
+
+
+## Tier of a tree / berry bush / saw mill (0 = normal, 1+ = large), from the game's resolver.
+func _tier(s: Structure) -> int:
+	var r := s.get_node_or_null("Resolvers/TiersStructureResolver")
+	return int(r.get("tier_index")) if r else 0
 
 
 ## Workers already on what this job makes (the least-covered of its products).
