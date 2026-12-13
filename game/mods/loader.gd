@@ -34,6 +34,7 @@ var version := "dev"
 var _log: FileAccess
 var _mods := {}       # name -> {"node": Node, "sig": String}
 var _pending := {}    # name -> signature seen on the previous poll
+var _failed := {}     # name -> signature that failed to compile (not loaded before), don't retry it
 var _t := 0.0
 
 
@@ -61,7 +62,7 @@ func _process(delta: float) -> void:
 			say("removed %s" % mod_name)
 	for mod_name in names:
 		var sig := _signature(mod_name)
-		if _mods.has(mod_name) and _mods[mod_name].sig == sig:
+		if (_mods.has(mod_name) and _mods[mod_name].sig == sig) or _failed.get(mod_name, "") == sig:
 			_pending.erase(mod_name)
 			continue
 		if _pending.get(mod_name, "") != sig:
@@ -105,7 +106,10 @@ func _load_mod(mod_name: String, sig: String) -> void:
 		say("FAILED to compile %s%s" % [path, ", keeping the running version" if was_loaded else ""])
 		if was_loaded:
 			_mods[mod_name].sig = sig   # don't retry until the files change again
+		else:
+			_failed[mod_name] = sig
 		return
+	_failed.erase(mod_name)
 	var node: Node = script.new()
 	if was_loaded:
 		_unload_mod(mod_name)
