@@ -1,0 +1,38 @@
+# Clicky Islands Mods
+
+A hot-reloading mod loader for [Clicky Islands](https://store.steampowered.com/app/4178790/), plus the mods built on
+it. Works on a stock install and on the Steam Deck — **no game file is modified**, so a Steam update can't undo it.
+
+## Install
+
+- **Steam Deck:** install *Clicky Islands Mods* from DeckyModManager.
+- **Windows:** download `ClickyIslandsMods-<version>.zip` from
+  [Releases](https://github.com/ZeldoKavira/ClickyIslandsMods/releases) and extract it next to `Clicky Islands.exe`
+  (Steam → right click the game → Manage → Browse local files).
+
+The window title ends in **(Modded)** when the loader is running. To uninstall, delete `override.cfg` and `mods/`.
+
+## How it works
+
+Godot 4.5.2 game, GDScript, unencrypted pck (format 3). Godot reads `override.cfg` beside the exe, which registers the
+autoload `res://mods/loader.gd` (`ClickyModLoader`); `res://` paths not in the pck resolve to real files beside the exe.
+
+- `game/mods/loader.gd` loads every `mods/<name>/mod.gd`, logs to `mods/mods.log`, and polls `mods/` every 0.5 s:
+  when any file in a mod's folder changes it compiles the new version and swaps it in (a mod that fails to compile
+  keeps the old one running). New folders load, deleted ones unload.
+- `game/mods/base/mod.gd` — the base mod and template. Contract: optional `var loader`, optional `mod_unload()` that
+  undoes your changes; cope with loading mid-game. Player settings belong in `user://` (`%APPDATA%\Karrot Games\Clicky
+  Islands`), since `mods/` is replaced on every update.
+
+## Development
+
+- `./deploy.sh [--log]` — hot-deploys `game/` to the Deck over SSH (address in `deck.env`). The running game reloads
+  the changed mods within a second; only the first install or an `override.cfg` change needs a restart.
+- `install.ps1 [-Uninstall]` — same for the PC install (run from PowerShell; safe while the game runs).
+- `decompile.ps1` — recovers the game's project into `decomp/` (git-ignored) with GDRE.
+- Release: push a tag `vX.Y.Z`; CI zips `game/` as `ClickyIslandsMods-X.Y.Z.zip` (layout `game-root`), and
+  DeckyModManager picks it up.
+
+Game autoloads (globals in mods): GodotSteam, GameSettings, SaveManager, GameUtils, GameResources, GameScenes, Game,
+GameState, Buffs, SignalBus, AudioManager, ParticlesManager, SkillsStore, ArtifactStore, Global, Console, GameConsole,
+TutorialsManager, AchievementsStore, StatsHistory, ..., KeybindsManager, CursorHandler, BeatManager.

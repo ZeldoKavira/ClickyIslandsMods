@@ -1,0 +1,75 @@
+name: release
+
+# Tag driven. Pushing v0.1.0 builds and publishes ClickyIslandsMods-0.1.0.zip, which
+# DeckyModManager installs on the Steam Deck (DeckModIndex entry clicky-islands-mods, layout game-root).
+on:
+  push:
+    tags: ["v*"]
+  # Also runs on demand, so the packaging can be checked without cutting a release.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sanity-check the sources
+        # No compile step for GDScript, so catch a truncated file or indentation that
+        # mixes tabs and spaces (silently changes scope), and a malformed override.cfg.
+        run: |
+          python3 - <<'PY'
+          import configparser, pathlib, sys
+          bad = 0
+          for f in pathlib.Path("game/mods").rglob("*.gd"):
+              text = f.read_text(encoding="utf-8")
+              if text.startswith("﻿"):
+                  print(f"::error file={f}::starts with a BOM")
+                  bad = 1
+              if "extends " not in text:
+                  print(f"::error file={f}::no extends line")
+                  bad = 1
+              for n, line in enumerate(text.splitlines(), 1):
+                  indent = line[: len(line) - len(line.lstrip())]
+                  if "\t" in indent and " " in indent:
+                      print(f"::error file={f},line={n}::indentation mixes tabs and spaces")
+                      bad = 1
+          parser = configparser.ConfigParser(strict=True, delimiters=("=",), comment_prefixes=(";",))
+          try:
+              parser.read("game/override.cfg", encoding="utf-8")
+              assert parser.has_option("autoload", "ClickyModLoader")
+          except Exception as error:
+              print(f"::error file=game/override.cfg::{error!r}")
+              bad = 1
+          sys.exit(bad)
+          PY
+
+      - name: Build the zip
+        id: build
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          [ "$GITHUB_REF_TYPE" = "tag" ] || version="dev-${GITHUB_SHA::7}"
+          name="ClickyIslandsMods-${version}"
+          mkdir -p "build/$name"
+          # Laid out so the zip extracts straight into the game folder beside "Clicky Islands.exe".
+          cp -r game/. "build/$name/"
+          echo "$version" > "build/$name/mods/VERSION"
+          cp LICENSE "build/$name/"
+          (cd "build/$name" && zip -r "../../${name}.zip" .)
+          echo "zip=${name}.zip" >> "$GITHUB_OUTPUT"
+          unzip -l "${name}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ClickyIslandsMods
+          path: ${{ steps.build.outputs.zip }}
+
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.build.outputs.zip }}
+          generate_release_notes: true

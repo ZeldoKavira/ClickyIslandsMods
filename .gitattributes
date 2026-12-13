@@ -1,0 +1,4 @@
+*.sh text eol=lf
+*.gd text eol=lf
+*.cfg text eol=lf
+*.env text eol=lf

@@ -1,0 +1,4 @@
+decomp/
+build/
+*.zip
+deck.local.env
